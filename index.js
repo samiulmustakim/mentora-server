@@ -33,7 +33,7 @@ const verifyToken = async (req, res, next) => {
         console.error("Token validation failed:", error);
 
         return res.status(401).json({
-            message: "Invalid token",
+            message: "Invalid token, try again",
         });
     }
 };
