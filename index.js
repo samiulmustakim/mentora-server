@@ -24,7 +24,7 @@ const verifyToken = async (req, res, next) => {
     }
     try {
         const JWKS = createRemoteJWKSet(
-            new URL(`${JWKS_URL }/api/auth/jwks`),
+            new URL(`${process.env.JWKS_URL}/api/auth/jwks`),
         );
         const { payload } = await jwtVerify(token, JWKS);
         req.user = payload;
@@ -44,9 +44,32 @@ async function connectToMongoDB() {
 
         const db = client.db("mentorabdd");
         const coursesCollection = db.collection("courses");
+        const enrollmentcollection = db.collection("enrollments");
 
         app.get("/courses", async (req, res) => {
-            const result = await coursesCollection.find().toArray();
+            const { search } = req.query;
+            let cursor;
+            if (search) {
+                 cursor =  coursesCollection.find({
+                    $or: [
+                        {
+                            title: {
+                                $regex: search,
+                                $options: "i",
+                            },
+                        },
+                        {
+                            instructor: {
+                                $regex: search,
+                                $options: "i",
+                            },
+                        },
+                    ],
+                });
+            }else {
+                cursor = coursesCollection.find()
+            }
+            const result = await cursor.toArray();
             res.json(result);
         });
 
@@ -55,6 +78,41 @@ async function connectToMongoDB() {
             const query = { _id: new ObjectId(courseId) };
             const course = await coursesCollection.findOne(query);
             res.send(course);
+        });
+
+        app.patch("/enrollments/:courseId", verifyToken, async (req, res) => {
+            const { courseId } = req.params;
+            const enrollmentData = req.body;
+
+            const course = await coursesCollection.findOne({
+                _id: new ObjectId(courseId),
+            });
+
+            if (!course) {
+                return res.status(404).json({ message: "Course not found" });
+            }
+            await coursesCollection.updateOne(
+                { _id: new ObjectId(courseId) },
+                {
+                    $inc: { enrollCount: 1 },
+                    $set: {
+                        lastEnrollment: new Date(),
+                    },
+                },
+            );
+            const result = await enrollmentcollection.insertOne({
+                ...enrollmentData,
+                enrolledAt: new Date(),
+            });
+            res.send(result);
+        });
+
+        app.get("/enrollments/:userId", verifyToken, async (req, res) => {
+            const { userId } = req.params;
+            const result = await enrollmentcollection
+                .find({ userId: userId })
+                .toArray();
+            res.send(result);
         });
 
         console.log("You successfully connected to MongoDB!");
